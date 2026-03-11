@@ -23,7 +23,6 @@ class RecentchatScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.exit_to_app),
             onPressed: () {
-              print('Refresh button pressed');
               authService.signOut();
             },
           ),

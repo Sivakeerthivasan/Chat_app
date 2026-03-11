@@ -8,14 +8,17 @@ class Chatservice {
   final AuthService _authService = AuthService();
 
   Stream<List<UserModel>> fetchUsers() {
-    print("Listening to users collection");
+    final currentUserId = _authService.getcurrentUser()!.uid;
 
     return _firestore.collection('users').snapshots().map((snapshot) {
-      print("Total users in firestore: ${snapshot.docs.length}");
+      List<UserModel> users = snapshot.docs
+          .map((doc) => UserModel.fromFirestore(doc.id, doc.data()))
+          .toList();
 
-      return snapshot.docs.map((doc) {
-        return UserModel.fromFirestore(doc.id, doc.data());
-      }).toList();
+      // remove logged-in user
+      users.removeWhere((user) => user.id == currentUserId);
+
+      return users;
     });
   }
 
@@ -45,6 +48,7 @@ class Chatservice {
         .doc(chatRoomId)
         .collection('messages')
         .add(chatMessage.toMap());
+
     print("Message sent to Firestore: ${chatMessage.toMap()}");
   }
 
@@ -61,7 +65,7 @@ class Chatservice {
         .collection('chatrooms')
         .doc(chatRoomId)
         .collection('messages')
-        .orderBy('timestamp', descending: true)
+        .orderBy('timestamp')
         .snapshots();
   }
 }

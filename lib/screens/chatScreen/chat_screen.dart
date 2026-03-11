@@ -1,5 +1,6 @@
 import 'package:chat_app/services/auth/auth_service.dart';
 import 'package:chat_app/services/firebase_service.dart';
+import 'package:chat_app/services/hive/local_db.dart';
 import 'package:chat_app/widgets/chat_bubble.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -8,7 +9,7 @@ class Chatview extends StatefulWidget {
   final String receiverID;
   final String receiverEmail;
   final String name;
-  Chatview({
+  const Chatview({
     super.key,
     required this.name,
     required this.receiverID,
@@ -22,20 +23,33 @@ class Chatview extends StatefulWidget {
 class _ChatviewState extends State<Chatview> {
   TextEditingController _messageController = TextEditingController();
 
+  //DB
+  final localDB = LocalDb();
+  List localMessages = [];
+  String chatRoomId = "";
+
   //Services
   final authService = AuthService();
 
   final chatService = Chatservice();
 
-  FocusNode _focusNode = FocusNode();
+  final FocusNode _focusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
 
+  @override
   void initState() {
     super.initState();
+    final senderId = authService.getcurrentUser()!.uid;
+
+    List ids = [senderId, widget.receiverID];
+    ids.sort();
+
+    chatRoomId = ids.join("_");
+
+    localMessages = localDB.getMessages(chatRoomId);
     _focusNode.addListener(() {
       if (_focusNode.hasFocus) {
-        print("Text field focused");
-        Future.delayed(Duration(milliseconds: 500), () {
+        Future.delayed(Duration(milliseconds: 100), () {
           scrolldown();
         });
       } else {
@@ -50,8 +64,6 @@ class _ChatviewState extends State<Chatview> {
       duration: Duration(milliseconds: 300),
       curve: Curves.fastOutSlowIn,
     );
-    // Scroll to the bottom of the messages list
-    // You can implement this using a ScrollController
   }
 
   void sendMessage() {
@@ -59,6 +71,9 @@ class _ChatviewState extends State<Chatview> {
     if (message.isNotEmpty) {
       chatService.sendMessage(widget.receiverID, message);
       _messageController.clear();
+      Future.delayed(Duration(milliseconds: 100), () {
+        scrolldown();
+      });
     }
   }
 
@@ -78,49 +93,84 @@ class _ChatviewState extends State<Chatview> {
 
   Widget _buildMessagesList() {
     final senderId = authService.getcurrentUser()!.uid;
+
     return StreamBuilder(
       stream: chatService.getMessages(widget.receiverID, senderId),
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(child: Text('Error: ${snapshot.error}'));
+        if (snapshot.hasData) {
+          for (var doc in snapshot.data!.docs) {
+            Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
+
+            data['messageId'] = doc.id;
+
+            if (data['timestamp'] != null) {
+              data['timestamp'] = (data['timestamp'] as Timestamp).toDate();
+            }
+
+            // Check if message already exists in Hive
+            bool exists = localMessages.any(
+              (m) => m['messageId'] == data['messageId'],
+            );
+
+            if (!exists) {
+              print("New message from Firebase: $data"); // 👈 only new message
+              localDB.saveMessage(chatRoomId, data);
+            }
+          }
+
+          localMessages = localDB.getMessages(chatRoomId);
+          Future.delayed(Duration(milliseconds: 100), () {
+            scrolldown();
+          });
         }
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final messages = snapshot.data!.docs;
-        return ListView(
+
+        return ListView.builder(
           controller: _scrollController,
-          reverse: true,
-          children: [
-            ...snapshot.data!.docs.map((doc) => _buildMessageItem(doc)),
-          ],
+          reverse: false,
+          itemCount: localMessages.length,
+          itemBuilder: (context, index) {
+            final data = localMessages[index];
+
+            bool currentUser =
+                data['senderId'] == authService.getcurrentUser()!.uid;
+
+            return Container(
+              alignment: currentUser
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
+              child: ChatBubble(
+                message: data['text'],
+                isSentByCurrentUser: currentUser,
+              ),
+            );
+          },
         );
       },
     );
   }
 
-  Widget _buildMessageItem(DocumentSnapshot doc) {
-    Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-    //why data not have exact message fix it
-    print("Firestore message data: $data");
-    bool currentUser = data['senderId'] == authService.getcurrentUser()!.uid;
-    var alignment = currentUser ? Alignment.centerRight : Alignment.centerLeft;
+  // Widget _buildMessageItem(DocumentSnapshot doc) {
+  //   Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
+  //   //why data not have exact message fix it
+  //   print("Firestore message data: $data");
+  //   bool currentUser = data['senderId'] == authService.getcurrentUser()!.uid;
+  //   var alignment = currentUser ? Alignment.centerRight : Alignment.centerLeft;
 
-    return Container(
-      alignment: alignment,
-      child: Column(
-        crossAxisAlignment: currentUser
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [
-          ChatBubble(
-            message: data['text'] ?? 'not send message',
-            isSentByCurrentUser: currentUser,
-          ),
-        ],
-      ),
-    );
-  }
+  //   return Container(
+  //     alignment: alignment,
+  //     child: Column(
+  //       crossAxisAlignment: currentUser
+  //           ? CrossAxisAlignment.end
+  //           : CrossAxisAlignment.start,
+  //       children: [
+  //         ChatBubble(
+  //           message: data['text'] ?? 'not send message',
+  //           isSentByCurrentUser: currentUser,
+  //         ),
+  //       ],
+  //     ),
+  //   );
+  // }
 
   Widget _buildUserInput() {
     return Container(

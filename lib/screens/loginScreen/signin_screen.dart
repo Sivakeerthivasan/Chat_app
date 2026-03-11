@@ -10,9 +10,6 @@ class SigninScreen extends StatelessWidget {
   final void Function()? onTap;
 
   void login(BuildContext context) {
-    debugPrint(
-      'Attempting to log in with email: ${emailController.text} and password: ${passwordController.text}',
-    );
     final authService = AuthService();
     try {
       authService.signIn(emailController.text, passwordController.text);
@@ -35,7 +32,7 @@ class SigninScreen extends StatelessWidget {
             Icon(
               Icons.message,
               size: 60,
-              color: Theme.of(context).colorScheme.primary,
+              color: Theme.of(context).colorScheme.onPrimary,
             ),
             Text(
               'Welcome to ChatApp',
